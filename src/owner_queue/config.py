@@ -6,7 +6,8 @@ Config file example (all keys optional):
       "dir": "~/.claude/owner-queue",
       "idle": true,
       "ntfy": true, "ntfy_level": "minimal",
-      "ntfy_interval": 300, "ntfy_waiting_delay": 120
+      "ntfy_interval": 300, "ntfy_waiting_delay": 120,
+      "tidy_interval": 3600, "judge": true
     }
 
 Environment variables use the same names, upper case, with an OWNER_QUEUE_
@@ -46,6 +47,8 @@ HOOK_LOCK_WAIT = 2.0            # seconds a hook waits for the lock before givin
 CLI_LOCK_WAIT = 10.0
 GH_TIMEOUT = 15                 # seconds for one `gh pr view`
 MAX_SYNC = 50                   # pull requests checked by one `sync`
+SYNC_RECHECK = 3600             # a pull request `sync` found open is asked again after this
+MAX_JUDGE = 20                  # review items one tidy pass asks the model about
 
 
 DEFAULTS = {
@@ -60,8 +63,16 @@ DEFAULTS = {
     "ntfy_interval": 300.0,      # at most one push in this many seconds
     "ntfy_waiting_delay": 120.0,  # a waiting item is pushed only if still open after this
     "ntfy_timeout": 8.0,         # seconds for one push
+    "tidy_interval": 3600.0,     # Stop starts a background `sync` at most this often; 0 = never
+    "judge": True,               # false: review items are judged by rule only, never by the model
+    "judge_url": "http://127.0.0.1:11500/v1/chat/completions",   # loopback only (llm-harness)
+    "judge_model": "llm-harness/local",
+    "judge_timeout": 20.0,       # seconds for one answer from the local model
 }
-_LIMITS = {"ntfy_interval": (0.0, 86400.0), "ntfy_waiting_delay": (0.0, 86400.0), "ntfy_timeout": (0.5, 60.0)}
+_LIMITS = {
+    "ntfy_interval": (0.0, 86400.0), "ntfy_waiting_delay": (0.0, 86400.0), "ntfy_timeout": (0.5, 60.0),
+    "tidy_interval": (0.0, 7 * 86400.0), "judge_timeout": (1.0, 120.0),
+}
 _FALSE = ("0", "no", "off", "false", "")
 
 

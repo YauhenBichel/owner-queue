@@ -197,15 +197,37 @@ class Review(Case):
         self.assertEqual((item.kind, item.session, item.cwd), ("review", SESSION_A, "/work/alpha/app"))
         self.assertIn("two-column", item.text)
 
-    def test_a_turn_that_leaves_links_is_queued_with_them(self):
+    def test_links_alone_are_not_queued(self):
         self.hook(stop("Report: https://example.com/report/17 and the dashboard (https://example.com/d?x=1). Finished."))
+        self.assertEqual(self.items(), [])
+
+    def test_a_question_keeps_its_links(self):
+        self.hook(stop("Report: https://example.com/report/17 and the dashboard (https://example.com/d?x=1). Merge it?"))
         (item,) = self.items()
         self.assertEqual(item.urls, ["https://example.com/report/17", "https://example.com/d?x=1"])
 
     def test_a_turn_that_asks_without_a_question_mark_is_queued(self):
-        for message in ("The branch is ready for your review.", "Please confirm before I continue.", "Let me know which approach you prefer."):
+        for message in ("Please confirm before I continue.", "Let me know which approach you prefer."):
             self.hook(stop(message, session_id=message[:12]))
-        self.assertEqual(len(self.items()), 3)
+        self.assertEqual(len(self.items()), 2)
+
+    def test_with_judge_off_a_weak_ask_is_dropped_by_the_rule(self):
+        self.hook(stop("The branch is ready for your review."))
+        self.assertEqual(self.items(), [])
+
+    def test_with_judge_on_a_weak_ask_is_a_candidate_and_tidy_is_started(self):
+        from unittest import mock
+
+        from owner_queue import __main__ as cli
+        from owner_queue import notify
+
+        with mock.patch.object(notify, "spawn_detached") as spawn:
+            created = cli.dispatch(self.queue(), stop("The branch is ready for your review."),
+                                   self.settings(judge=True, tidy_interval=0))
+        self.assertTrue(created)
+        (item,) = self.items()
+        self.assertEqual((item.kind, item.verdict), ("review", ""))
+        spawn.assert_called_once_with(("tidy", "--judge-only"))
 
     def test_an_ordinary_finished_turn_is_not_queued(self):
         for message in ("Done. All 40 tests pass.", "I renamed the function and updated its callers.", "", "   "):

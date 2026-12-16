@@ -74,9 +74,9 @@ Hooks run in every session and subagent and record three kinds of item:
 
 | Kind | Recorded when | What is stored | Closes when |
 | :- | :- | :- | :- |
-| `pr` | a Bash call ran `gh pr create` and printed the new pull request's URL | URL, repository, number, title | you close it, or `owner-queue sync` sees it merged or closed |
+| `pr` | a Bash call ran `gh pr create` and printed the new pull request's URL | URL, repository, number, title | you close it, or `sync` / the background tidy pass sees it merged or closed |
 | `waiting` | Claude Code reports that a session waits on a permission prompt, a question from an MCP server, or for your input | session id, folder, the notification message | that session moves again (the awaited tool call completes, its next tool call, your next prompt, or the session ends) |
-| `review` | a session ends its turn with links, or asks you to decide or do something | folder, a short excerpt of the end of the message, the links | you next prompt that session; a newer one from the same session replaces it |
+| `review` | a session ends its turn asking you to decide or do something (links alone are not enough) | folder, a short excerpt of the end of the message, the links | you next prompt that session; a newer one from the same session replaces it; the judge finds it is not a real question |
 
 The same pull request is one item, whoever reports it and however often. You can
 add your own items with `owner-queue add`.
@@ -86,10 +86,33 @@ The queue is one append-only file, `~/.claude/owner-queue/events.jsonl` (set
 lock; the state is rebuilt by replaying the file, and the file is compacted
 when it grows.
 
-Hooks only observe. They print nothing, decide nothing, make no network calls,
-do not run `gh`, and exit 0 whatever happens. One hook run takes about 40 ms,
-nearly all of it Python starting; the two that run on every tool call are
-asynchronous, so no tool call waits for them.
+Hooks only observe. They print nothing, make no network calls, do not run
+`gh`, and exit 0 whatever happens. One hook run takes about 40 ms, nearly all
+of it Python starting. The tool-call hook runs after Bash calls only (that is
+where `gh pr create` runs) and is asynchronous, so no tool call waits for it.
+
+### The tidy pass
+
+So that the queue holds only what needs you, the Stop hook may start
+`owner-queue tidy --background` as a separate, detached process. The hook
+itself returns at once. The pass:
+
+1. **Judges new `review` items.** It asks a local model, YES or NO, whether the
+   end of the message is a real question or request for you. NO closes the item
+   (`[closed: judged]` in `list --all`). The model is asked at a loopback address
+   only (default: an OpenAI-compatible endpoint at `http://127.0.0.1:11500`,
+   as llm-harness serves), with a 20-second limit. If it is busy, offline or answers anything but YES or NO, a fixed rule
+   decides: a question mark or a strong ask ("should I", "do you want", "your
+   decision") near the end. With `judge` off, that rule decides in the hook and
+   no model is called.
+2. **Closes merged or closed pull requests**, at most once per `tidy_interval`
+   (an hour by default), through your own `gh`, like `sync`. A pull request
+   found open in the last hour is not asked about again; the ones checked least
+   recently go first.
+
+`owner-queue tidy` runs the same pass in the foreground and checks every pull
+request. `list` starts with one line that says what is hidden, for example
+`2 need you, 3 open PRs (12 merged or closed hidden), 1 dropped as not a question`.
 
 ## Install
 
@@ -179,7 +202,8 @@ owner-queue reopen <id>       put a closed item back
 owner-queue count             number of open items
 owner-queue add "<text>" [--url URL]
 owner-queue sync              ask gh which queued pull requests were merged or closed
-owner-queue statusline        "queue 3", or nothing when the queue is empty
+owner-queue tidy              judge review items, then sync (see The tidy pass)
+owner-queue statusline        "queue 3": items that need you, or nothing
 owner-queue notify [--test | --status]
 owner-queue compact           rewrite the log without closed history
 ```
@@ -188,21 +212,24 @@ An id can be shortened to its first characters. `done`, `skip` and `open`
 without an id act on the item `next` last showed, and refuse if that item
 closed in the meantime, so you never close something you have not seen.
 
-`sync` is the only command that uses the network, and only through your own
-`gh`: one `gh pr view <url> --json state,mergedAt` per open pull request. If
-`gh` is missing or fails, the items stay and it says so.
+`sync` and `tidy` are the only commands that use the network. `sync` uses only
+your own `gh`: one `gh pr view <url> --json state,mergedAt` per open pull
+request, at most 50 per run. If `gh` is missing or fails, the items stay and it
+says so. `tidy` also asks the local model (loopback only).
 
 ### Status line
 
-`owner-queue statusline` prints `queue 3`, or nothing when the queue is empty.
-It reads local files only. The plugin does not touch your status line; add it
+`owner-queue statusline` prints `queue 3`, the number of open items that need
+you, or nothing when there are none. Open pull requests are not counted: they
+wait on reviewers as often as on you, and `list` shows them. It reads local
+files only. The plugin does not touch your status line; add it
 yourself.
 
 If you have no status line yet, add this to `~/.claude/settings.json`:
 
 ```json
 {
-  "statusLine": { "type": "command", "command": "owner-queue statusline", "refreshInterval": 10 }
+  "statusLine": { "type": "command", "command": "owner-queue statusline", "refreshInterval": 60 }
 }
 ```
 
@@ -215,6 +242,8 @@ echo "${your_existing_text}${queue:+ | $queue}"
 ```
 
 Both need `owner-queue` on the `PATH` of the status line command (see Install).
+A `refreshInterval` of 60 seconds is plenty: the count changes when a turn ends,
+and every refresh starts a Python process.
 
 ## Phone notifications
 
@@ -272,12 +301,21 @@ Defaults, then `~/.claude/owner-queue.json`, then environment variables
 | `ntfy_interval` | `300` | seconds between pushes, at least |
 | `ntfy_waiting_delay` | `120` | seconds a `waiting` item must stay open before it is pushed |
 | `ntfy_timeout` | `8` | seconds allowed for one push |
+| `tidy_interval` | `3600` | seconds between background pull request checks; `0`: never |
+| `judge` | `true` | `false`: `review` items are judged by the fixed rule only, never by a model |
+| `judge_url` | `http://127.0.0.1:11500/v1/chat/completions` | the local model's chat endpoint; loopback addresses only |
+| `judge_model` | `llm-harness/local` | the model name sent to it |
+| `judge_timeout` | `20` | seconds allowed for one answer |
 
 ## Limits
 
 - A `review` item is a guess from the text of the last message: a question
-  mark near the end, or a phrase such as "ready for your review". It will miss
-  some and catch some that need nothing.
+  mark near the end, or a phrase such as "ready for your review", then checked
+  by the local model or the stricter rule. It will miss some and catch some
+  that need nothing.
+- A `waiting` item from a permission prompt for a tool other than Bash closes
+  at the session's next Bash call, failed tool call, end of turn, your next
+  prompt or the end of the session, not right after that tool finishes.
 - Claude Code reports a permission prompt to hooks only after it has waited a
   few seconds, and an idle session after about a minute. Prompts you answer at
   once never reach the queue.
@@ -301,8 +339,12 @@ tool output are not stored. Anything that looks like a token or password is
 replaced with `[redacted]` before it is written; that is a pattern match and
 cannot be complete, so treat the queue like your shell history.
 
-Nothing is sent anywhere unless you run `sync` (your `gh`) or switch on phone
-notifications (see above).
+Nothing leaves this machine unless `sync` or the tidy pass asks your `gh`
+about queued pull requests, or you switch on phone notifications (see above).
+The judge talks to a loopback address only. It sends the stored excerpt (at
+most 400 bytes, already redacted) with links, file paths, e-mail addresses and
+long numbers replaced by placeholders. Set `judge` to `false` to never call a
+model, and `tidy_interval` to `0` to never run `gh` in the background.
 
 ## FAQ
 
@@ -320,7 +362,8 @@ with `gh pr create`. Pull requests opened another way are not seen; add them wit
 ### Does it send my data anywhere?
 
 No, unless you ask. Items are stored in `~/.claude/owner-queue`. `owner-queue sync`
-runs your own `gh` to ask whether queued pull requests are merged. Phone
+and the hourly tidy pass run your own `gh` to ask whether queued pull requests
+are merged; the judge asks a model on this machine only. Phone
 notifications through ntfy are off until you create a topic file. See Privacy.
 
 ### Can I use it with several sessions at once?

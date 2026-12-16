@@ -9,7 +9,8 @@
     owner-queue count             number of open items
     owner-queue add "<text>" [--url URL]   add your own item
     owner-queue sync              ask `gh` which queued pull requests were merged or closed
-    owner-queue statusline        "queue 3", or nothing when the queue is empty
+    owner-queue tidy              judge review items (local model or rule), then sync
+    owner-queue statusline        "queue 3": items that need you (not pull requests), or nothing
     owner-queue notify [--test | --status]   phone notifications through ntfy
     owner-queue compact           rewrite the log without closed history
     owner-queue hook              Claude Code hook (reads the hook's JSON on stdin)
@@ -17,7 +18,9 @@
 
 An id can be shortened to its first characters. The queue lives in
 ~/.claude/owner-queue (or $OWNER_QUEUE_DIR). Hooks never fail the session: any
-error ends with no output and exit 0.
+error ends with no output and exit 0. The Stop hook may start `tidy
+--background` as a detached process (at most every `tidy_interval` seconds, or
+when a new review item needs judging); the hooks themselves make no network calls.
 """
 
 from __future__ import annotations
@@ -78,9 +81,15 @@ def dispatch(queue: Queue, event: dict, settings: dict) -> bool:
     elif name == "UserPromptSubmit":
         waiting.agent_moved(queue, event, kinds=("waiting", "review"))
     elif name == "Stop":
+        from . import tidy
         from .handlers import review
         waiting.agent_moved(queue, event)
-        return _is_new(queue, review.run, event)
+        added = review.run(queue, event, settings)
+        try:
+            tidy.maybe_start(queue, settings, new_review=bool(added))
+        except Exception:
+            pass   # the tidy pass is extra; the item is queued either way
+        return bool(added and added[1])
     elif name == "SessionEnd":
         waiting.agent_moved(queue, event, every_agent=True)
     return False
@@ -146,10 +155,24 @@ def _list(queue: Queue, args: list) -> int:
         _say("The queue is empty.")
         return 0
     now = queue.clock()
-    _say(f"{len(state.open_items())} open, oldest first. " + render.NOTICE)
+    _say(summary(state) + ", oldest first. " + render.NOTICE)
     for item in items:
         _say(render.row(item, now) + (f"  [closed: {item.by}]" if item.state == DONE else ""))
     return 0
+
+
+def summary(state) -> str:
+    """One line: "2 need you, 3 open PRs (12 merged or closed hidden), 1 dropped as not a question"."""
+    items = state.open_items()
+    prs = sum(1 for i in items if i.kind == "pr")
+    closed = [i for i in state.items.values() if i.state == DONE]
+    synced = sum(1 for i in closed if i.kind == "pr" and i.by == "sync")
+    judged = sum(1 for i in closed if i.by == "judged")
+    parts = [f"{len(items) - prs} need you", f"{prs} open PR{'s' if prs != 1 else ''}"
+             + (f" ({synced} merged or closed hidden)" if synced else "")]
+    if judged:
+        parts.append(f"{judged} dropped as not a question")
+    return ", ".join(parts)
 
 
 def _mark(queue: Queue, op: str, args: list) -> int:
@@ -222,6 +245,17 @@ def _sync(queue: Queue, settings: dict) -> int:
     return 0
 
 
+def _tidy(queue: Queue, settings: dict, args: list) -> int:
+    from . import tidy
+
+    if "--background" in args:
+        tidy.run(queue, settings, tidy.BACKGROUND)   # started by the Stop hook: silent
+        return 0
+    lines = tidy.run(queue, settings, tidy.JUDGE if "--judge-only" in args else tidy.FULL)
+    _say(*(lines or ["tidy: nothing to do"]))
+    return 0
+
+
 def _notify(queue: Queue, settings: dict, args: list) -> int:
     from .notify import Notifier
 
@@ -239,7 +273,9 @@ def _notify(queue: Queue, settings: dict, args: list) -> int:
 
 def _statusline(settings: dict) -> int:
     try:
-        count = len(Queue(config.queue_dir(settings)).load().open_items())
+        # Pull requests wait on reviewers as often as on the owner; `list` shows them.
+        items = Queue(config.queue_dir(settings)).load().open_items()
+        count = sum(1 for i in items if i.kind != "pr")
         if count:
             print(f"queue {count}")
     except Exception:
@@ -293,6 +329,8 @@ def _main(argv: "list[str]") -> int:
             return _add(queue, args)
         if cmd == "sync":
             return _sync(queue, settings)
+        if cmd == "tidy":
+            return _tidy(queue, settings, args)
         if cmd == "notify":
             return _notify(queue, settings, args)
         if cmd == "compact":
