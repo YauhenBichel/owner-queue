@@ -73,6 +73,10 @@ class Case(unittest.TestCase):
             "HOME": self.home,
             "OWNER_QUEUE_DIR": self.dir,
             "OWNER_QUEUE_NTFY": "off",
+            # No detached tidy pass: it would race the test, and it must never reach a real model.
+            "OWNER_QUEUE_JUDGE": "off",
+            "OWNER_QUEUE_TIDY_INTERVAL": "0",
+            "OWNER_QUEUE_JUDGE_URL": "http://127.0.0.1:9/v1/chat/completions",
             "OWNER_QUEUE_OPENER": os.path.join(self.fakebin, "opener"),
             "FAKE_GH_LOG": self.gh_log,
             "FAKE_OPEN_LOG": self.open_log,

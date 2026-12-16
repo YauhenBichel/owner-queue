@@ -1,8 +1,13 @@
-"""Stop: the session finished its turn and left links or a question for the owner.
+"""Stop: the session finished its turn with a question or a request for the owner.
 
-Conservative on purpose. A session has at most one open "review" item; a newer
-one replaces it in place, and it closes when the owner next prompts that
-session. Only a short, redacted excerpt and the links are stored.
+Conservative on purpose. Links alone do not make an item: the end of the
+message must ask the owner something. A session has at most one open "review"
+item; a newer one replaces it in place, and it closes when the owner next
+prompts that session. Only a short, redacted excerpt and the links are stored.
+
+The hook never calls a model. With `judge` on, the item is a candidate that the
+background `owner-queue tidy` pass then keeps or drops (judge.py); with `judge`
+off, the stricter rule in judge.by_rule decides here, at once.
 """
 
 from __future__ import annotations
@@ -11,7 +16,7 @@ import json
 import os
 import re
 
-from .. import config, text
+from .. import config, judge, text
 from ..store import Queue
 from . import Context
 
@@ -32,7 +37,7 @@ _ASK_WINDOW = 800      # characters at the end of the message where a request is
 _QUESTION_LINES = 4
 
 
-def run(queue: Queue, event: dict) -> "tuple | None":
+def run(queue: Queue, event: dict, settings: "dict | None" = None) -> "tuple | None":
     if event.get("agent_id"):
         return None   # a subagent reports to its parent session, not to the owner
     ctx = Context(event)
@@ -43,17 +48,13 @@ def run(queue: Queue, event: dict) -> "tuple | None":
         message = last_assistant_text(event.get("transcript_path"))
     if not message.strip():
         return None
-    links = text.urls(message, config.MAX_URL, config.MAX_URLS)
-    asks = asks_owner(message)
-    if not links and not asks:
+    if not asks_owner(message):
         return None
-    if links and not asks:
-        # Links to pull requests that are already queued are not a second item.
-        state = queue.load()
-        if all(_queued_pr(state, url) for url in links):
-            return None
-    data = {"kind": "review", "key": "review:" + ctx.session}
     excerpt = text.field(message, config.MAX_TEXT, keep_end=True)
+    if settings is not None and not settings["judge"] and judge.by_rule(excerpt) != judge.YES:
+        return None
+    links = text.urls(message, config.MAX_URL, config.MAX_URLS)
+    data = {"kind": "review", "key": "review:" + ctx.session}
     if excerpt:
         data["text"] = excerpt
     if links:
@@ -61,11 +62,6 @@ def run(queue: Queue, event: dict) -> "tuple | None":
     data.update(ctx.fields())
     added = queue.add(data, wait=config.HOOK_LOCK_WAIT, limit=True)
     return added if added[0] else None
-
-
-def _queued_pr(state, url: str) -> bool:
-    found = text.pull_request(url)
-    return bool(found) and state.by_key(text.pr_key(found[0]), only_open=False) is not None
 
 
 def asks_owner(message: str) -> bool:

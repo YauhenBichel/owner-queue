@@ -30,7 +30,7 @@ CURSOR = "cursor"
 OPEN, DONE = "open", "done"
 KINDS = ("pr", "waiting", "review", "manual")
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-_STR_FIELDS = ("kind", "key", "text", "cwd", "session", "agent", "url", "repo", "title", "ntype", "tool", "digest")
+_STR_FIELDS = ("kind", "key", "text", "cwd", "session", "agent", "url", "repo", "title", "ntype", "tool", "digest", "verdict")
 
 
 class QueueError(Exception):

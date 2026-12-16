@@ -319,8 +319,8 @@ def _ago(seconds: float) -> str:
     return f"{seconds // 3600}h ago"
 
 
-def spawn_detached() -> None:
-    """Start `owner-queue notify --wait` with no tie to this process, and return at once."""
+def spawn_detached(args: "tuple[str, ...]" = ("notify", "--wait")) -> None:
+    """Start `owner-queue <args>` (default `notify --wait`) with no tie to this process, and return at once."""
     package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     pid = os.fork()
     if pid:
@@ -335,7 +335,7 @@ def spawn_detached() -> None:
             os.dup2(null, fd)
         env = dict(os.environ)
         env["PYTHONPATH"] = package_parent + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        os.execve(sys.executable, [sys.executable, "-m", "owner_queue", "notify", "--wait"], env)
+        os.execve(sys.executable, [sys.executable, "-m", "owner_queue", *args], env)
     except BaseException:
         pass
     finally:

@@ -1,8 +1,9 @@
 {
-  "description": "Collect what sessions leave for the owner into one queue: pull requests opened, sessions waiting for an answer, and turns that end with links or a question. These hooks only observe: they print nothing, decide nothing and make no network calls.",
+  "description": "Collect what sessions leave for the owner into one queue: pull requests opened, sessions waiting for an answer, and turns that end with links or a question. These hooks only observe: they print nothing and make no network calls. The Stop hook may start a detached `owner-queue tidy` pass, at most hourly or when a review item needs judging, which asks `gh` about queued pull requests and the local model (loopback only) whether a review item is a real question.",
   "hooks": {
     "PostToolUse": [
       {
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",

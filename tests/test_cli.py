@@ -68,7 +68,7 @@ class Commands(Case):
         note = self.add("a note")
         self.assertEqual(self.out("count"), "2\n")
         listing = self.out("list").splitlines()
-        self.assertTrue(listing[0].startswith("2 open, oldest first."))
+        self.assertTrue(listing[0].startswith("1 need you, 1 open PR, oldest first."), listing[0])
         self.assertIn('example/repo#7 "Add thing"', listing[1])
         self.assertIn(note, listing[2])
         data = json.loads(self.out("list", "--json"))
@@ -115,6 +115,12 @@ class Commands(Case):
         self.add("a")
         self.add("b")
         self.assertEqual(self.out("statusline"), "queue 2\n")
+
+    def test_statusline_does_not_count_pull_requests(self):
+        self.hook(bash_done('gh pr create --title "Add thing"', PR + "7\n"))
+        self.assertEqual(self.out("statusline"), "")
+        self.add("a")
+        self.assertEqual(self.out("statusline"), "queue 1\n")
 
     def test_statusline_never_prints_an_error(self):
         blocker = os.path.join(self.tmp, "file")
