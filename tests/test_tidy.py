@@ -9,7 +9,7 @@ import threading
 from helpers import PR, ROOT, Case, stop
 
 from owner_queue import __main__ as cli
-from owner_queue import judge, sync, tidy
+from owner_queue import config, judge, sync, tidy
 
 
 class FakeModel:
@@ -77,6 +77,10 @@ class Judge(Case):
         for url in ("http://example.com/v1/chat/completions", "file:///etc/passwd", "http://10.0.0.1:11500/x"):
             self.assertIsNone(judge.ask_model(STRONG, self.settings(judge_url=url)))
         self.assertTrue(judge.loopback("http://localhost:11500/v1"))
+
+    def test_the_default_model_name_is_locked_to_the_local_model(self):
+        # Plain "llm-harness/local" is passed on to a paid cloud model when the local one is down.
+        self.assertEqual(config.DEFAULTS["judge_model"], "llm-harness/local-only")
 
     def test_judge_off_never_asks_the_model(self):
         fake = self.model("NO")

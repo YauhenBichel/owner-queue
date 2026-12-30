@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 — 2026-12-30
+
+- The judge asks for `llm-harness/local-only`, not `llm-harness/local`. The old name is a preference,
+  not a lock: with a cloud key configured, llm-harness passed the request (the redacted excerpt, at
+  most 400 characters) to a paid cloud model whenever the local model was down. Now it stays on the
+  local model or fails, and the fixed rule decides. If you set `judge_model` yourself, check it.
+
 ## 0.1.2 — 2026-12-16
 
 A quieter queue: it keeps only what needs you.

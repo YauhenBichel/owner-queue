@@ -66,7 +66,7 @@ DEFAULTS = {
     "tidy_interval": 3600.0,     # Stop starts a background `sync` at most this often; 0 = never
     "judge": True,               # false: review items are judged by rule only, never by the model
     "judge_url": "http://127.0.0.1:11500/v1/chat/completions",   # loopback only (llm-harness)
-    "judge_model": "llm-harness/local",
+    "judge_model": "llm-harness/local-only",   # a lock; plain "local" moves to a paid model when the local one is down
     "judge_timeout": 20.0,       # seconds for one answer from the local model
 }
 _LIMITS = {

@@ -304,7 +304,7 @@ Defaults, then `~/.claude/owner-queue.json`, then environment variables
 | `tidy_interval` | `3600` | seconds between background pull request checks; `0`: never |
 | `judge` | `true` | `false`: `review` items are judged by the fixed rule only, never by a model |
 | `judge_url` | `http://127.0.0.1:11500/v1/chat/completions` | the local model's chat endpoint; loopback addresses only |
-| `judge_model` | `llm-harness/local` | the model name sent to it |
+| `judge_model` | `llm-harness/local-only` | the model name sent to it. With llm-harness keep `-only`: plain `llm-harness/local` goes to a paid cloud model when the local one is down |
 | `judge_timeout` | `20` | seconds allowed for one answer |
 
 ## Limits
